@@ -24,6 +24,8 @@ claude plugin install prompt-anchors --marketplace yao147258/prompt-anchors
 
 ### 使用
 
+![输入历史侧栏面板：右侧窄栏列出本会话的输入，点击任意条目跳转到对应消息](docs/screenshots/prompt-history-pane.png)
+
 - 在会话里运行 `/prompt-history` 打开面板；在足够宽的 fullscreen 终端里，插件也会随会话自动尝试打开侧栏。
 - 面板是右侧窄栏：每条输入显示为一行文本，超长自动省略；顺序为正序（1 最早，最新的在最后），打开时自动滚到最新一条。
 - 点击条目跳转到对应的用户消息。
@@ -70,6 +72,8 @@ claude plugin install prompt-anchors --marketplace yao147258/prompt-anchors
 Desktop app: click `+` next to the input box → Plugins → Add marketplace, enter `yao147258/prompt-anchors`, then Add plugin.
 
 ### Usage
+
+![The prompt history pane: a narrow sidebar on the right listing the prompts you typed this session; click any entry to jump to it](docs/screenshots/prompt-history-pane.png)
 
 - Run `/prompt-history` to open the pane. In a wide enough fullscreen terminal, the plugin also tries to open the sidebar automatically when the session starts.
 - The pane is a narrow column on the right: each prompt is shown on one line, truncated with an ellipsis when too long. Entries are in chronological order (1 is the earliest, the newest is last), and the pane scrolls to the newest entry when opened.
