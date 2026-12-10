@@ -13,7 +13,19 @@ const HISTORY_LIMIT = 500
 // 会话内共享的输入列表；shape 变了就会丢弃旧版本存下的值。
 // 注意：plugin/key 必须写字面量，校验器通过扫描源码来确认状态契约。
 const entries = atom({ plugin: 'prompt-anchors', key: 'entries' } as const, [], {
-  shape: 'entries-1',
+  shape: 'entries-2',
+})
+
+// 是否正在补历史。做成 atom 是为了让"正在读取…"可见：
+// 写入 atom 会触发面板重绘，渲染读它来区分"真的空"和"还没补完"。
+const seeding = atom({ plugin: 'prompt-anchors', key: 'seeding' } as const, false, {
+  shape: 'seeding-1',
+})
+
+// 最后一次跳转目标的消息 uuid（空串 = 还没跳转过）。写入触发重绘，
+// 面板据此给目标条目画定位高亮——跳转后用户能看清自己停在了哪条。
+const lastJumped = atom({ plugin: 'prompt-anchors', key: 'lastJumped' } as const, '', {
+  shape: 'lastjumped-1',
 })
 
 // 上次尝试补历史的时刻（Date.now() 的毫秒），0 表示从未试过。
@@ -84,6 +96,42 @@ function truncateCells(text: string, maxCells: number): string {
   return `${out}…`
 }
 
+/** 把文本先截断再用空格补齐到恰好 maxCells 列，用于行内对齐。 */
+function padEndCells(text: string, maxCells: number): string {
+  const truncated = truncateCells(text, maxCells)
+  let width = 0
+  for (const ch of truncated) width += cellWidth(ch.codePointAt(0) ?? 0)
+  return truncated + ' '.repeat(Math.max(0, maxCells - width))
+}
+
+/** 用空格把文本左侧补齐到 maxCells 列（文本本身必须不超宽），用于右对齐。 */
+export function padStartCells(text: string, maxCells: number): string {
+  let width = 0
+  for (const ch of text) width += cellWidth(ch.codePointAt(0) ?? 0)
+  return ' '.repeat(Math.max(0, maxCells - width)) + text
+}
+
+/**
+ * 相对时间标签：一小时内才显示；at 为 0（未知）或时钟偏差时不显示。
+ * 标签只随下一次重绘刷新（新输入到来或面板重新打开），不做定时器。
+ */
+export function relativeTime(at: number, now: number): string {
+  if (at <= 0) return ''
+  const elapsed = now - at
+  if (elapsed < 0) return ''
+  if (elapsed < 60_000) return '刚刚'
+  if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)}m`
+  return ''
+}
+
+// 时间标签固定占的列数：最宽是"刚刚"（2 个宽字符 = 4 列），其余右对齐到这个宽度。
+const TIME_CELLS = 4
+
+/** 序号列的宽度：按总条数自适应（9 条内 1 列，100 条内 2 列……），替代旧的固定 3 位。 */
+export function indexWidthFor(total: number): number {
+  return Math.max(1, String(total).length)
+}
+
 /** 历史消息不携带来源，只能按常见注入前缀做启发式过滤。 */
 function looksInjected(text: string): boolean {
   const head = text.trimStart()
@@ -123,32 +171,40 @@ function mergeEntries(seeded: PromptEntry[], current: PromptEntry[]): PromptEntr
  * 空数组（而非拒绝），所以调用方要靠延迟重试和渲染兜底补第二遍。
  */
 async function seedFromHistory($: EngineInterface): Promise<boolean> {
-  const history = await $.session.messages({ last: HISTORY_LIMIT })
-  if (!Array.isArray(history)) return false
+  // 先置位再读消息：面板重绘时能看到"正在读取…"。写入 atom 会触发重绘。
+  await update($, seeding, () => true)
+  try {
+    const history = await $.session.messages({ last: HISTORY_LIMIT })
+    if (!Array.isArray(history)) return false
 
-  const seeded: PromptEntry[] = history
-    .filter(
-      message =>
-        message.role === 'user' &&
-        !message.toolResults?.length &&
-        message.uuid !== undefined &&
-        message.text.trim() !== '' &&
-        !looksInjected(message.text),
-    )
-    .map(message => ({
-      id: message.uuid as string,
-      text: message.text.slice(0, MAX_TEXT),
-    }))
+    const seeded: PromptEntry[] = history
+      .filter(
+        message =>
+          message.role === 'user' &&
+          !message.toolResults?.length &&
+          message.uuid !== undefined &&
+          message.text.trim() !== '' &&
+          !looksInjected(message.text),
+      )
+      .map(message => ({
+        id: message.uuid as string,
+        text: message.text.slice(0, MAX_TEXT),
+        // 历史消息不携带时间：置 0（未知），面板不为它们显示时间标签。
+        at: 0,
+      }))
 
-  if (seeded.length === 0) return false
+    if (seeded.length === 0) return false
 
-  let added = false
-  await update($, entries, current => {
-    const merged = mergeEntries(seeded, current)
-    added = merged.length !== current.length
-    return merged
-  })
-  return added
+    let added = false
+    await update($, entries, current => {
+      const merged = mergeEntries(seeded, current)
+      added = merged.length !== current.length
+      return merged
+    })
+    return added
+  } finally {
+    await update($, seeding, () => false)
+  }
 }
 
 export const register: Register = on => {
@@ -168,7 +224,7 @@ export const register: Register = on => {
 
     if (e.isInteractive) {
       // 未主动打开过的 pane 只有终端足够宽才会停靠；窄屏用 /prompt-history 打开。
-      const opened = await $.ui.open({ id: PANE, title: '输入历史', columns: 24 })
+      const opened = await $.ui.open({ id: PANE, title: '输入历史', columns: 30 })
       // 正序排列时最新的输入在最下面，打开后滚到尾部。
       if (opened.isPlaced) await $.ui.scroll({ in: PANE, to: 'end' })
 
@@ -201,7 +257,11 @@ export const register: Register = on => {
     ) {
       const text = textOf(e.message.content)
       if (text !== '') {
-        const entry: PromptEntry = { id: e.uuid, text: text.slice(0, MAX_TEXT) }
+        const entry: PromptEntry = {
+          id: e.uuid,
+          text: text.slice(0, MAX_TEXT),
+          at: Date.now(),
+        }
         await update($, entries, current =>
           current.some(one => one.id === entry.id) ? current : [...current, entry],
         )
@@ -213,7 +273,7 @@ export const register: Register = on => {
 
   // /prompt-history：主动打开面板（主动打开不受未请求 pane 的宽度限制）。
   on('command.run', { command: 'prompt-history' }, async $ => {
-    const opened = await $.ui.open({ id: PANE, title: '输入历史', columns: 24 })
+    const opened = await $.ui.open({ id: PANE, title: '输入历史', columns: 30 })
     if (opened.isPlaced) await $.ui.scroll({ in: PANE, to: 'end' })
     return { text: '输入历史面板已打开：点击条目跳转到对应消息。' }
   })
@@ -222,35 +282,81 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const list = await read($, entries)
+    const isSeeding = await read($, seeding)
 
     // 面板为空说明历史还没补到（启动时 transcript 未就绪、或延迟重试也没赶上）：
     // 借这次渲染兜底补一遍。首次渲染无条件补（这正是 transcript 就绪后的第一时机），
     // 之后按最小间隔节流，避免真空的会话反复回读消息。
-    // 补历史会写 entries，不能在渲染中同步改它读的值，放到本帧之外，
-    // 写入后引擎会重绘本面板。
+    // 补历史会写 seeding/entries 这些渲染要读的状态，不能在渲染事务内发起：
+    // microtask 可能在事务提交前抢先执行（渲染里有多个 await 让出点），
+    // 所以放到时钟域，after(0) 保证跨过本帧再跑；写入后引擎会重绘本面板。
     if (list.length === 0 && (!renderSeeded || Date.now() - lastSeedAt >= SEED_RETRY_MS)) {
       renderSeeded = true
       lastSeedAt = Date.now()
-      void seedFromHistory($).catch(() => {})
+      try {
+        $.clock.after(0, () => {
+          void seedFromHistory($).catch(() => {})
+        })
+      } catch {
+        // 定时器起不来就退化成 microtask（有被事务吞掉的风险，靠延迟重试兜底）。
+        void Promise.resolve()
+          .then(() => seedFromHistory($))
+          .catch(() => {})
+      }
     }
 
-    const bodyColumns = Math.max(8, e.props.bodyColumns ?? 24)
-    // 行首是 3 位序号加一个空格，正文只剩这些列。
-    const textColumns = Math.max(1, bodyColumns - 4)
-    // 正序：1 最早，最新的在最后。
-    const rows = list.map((entry, index) => ({ entry, index }))
+    const bodyColumns = Math.max(8, e.props.bodyColumns ?? 30)
+    const now = Date.now()
+    const jumped = await read($, lastJumped)
+    // 序号宽度按总条数自适应：之前固定 3 位，超过 999 条会错位，条数少时也白占列。
+    const indexWidth = indexWidthFor(list.length)
+    // 正序：1 最早，最新的在最后（最新一条的序号保持默认色作细微标记）。
+    const lastIndex = list.length - 1
+    const rows = list.map((entry, index) => {
+      const time = relativeTime(entry.at, now)
+      const indexLabel = `${String(index + 1).padStart(indexWidth)} `
+      const bodyWidth = Math.max(1, bodyColumns - indexWidth - 1 - (time ? TIME_CELLS : 0))
+      return { entry, index, time, indexLabel, bodyWidth, jumped: entry.id === jumped }
+    })
+
+    // 工具行："共 N 条"靠左，"↓ 最新"回底按钮靠右（用户往上翻后一键回底）。
+    // "共 N 条"的宽度：共(2) + 空格 + 数字 + 空格 + 条(2)。
+    const countLabel = `共 ${list.length} 条`
+    const countCells = 6 + String(list.length).length
+    const jumpLabel = padStartCells('↓ 最新', Math.max(0, bodyColumns - countCells))
 
     return (
       <Box flexDirection="column" width={bodyColumns}>
-        {rows.length === 0 && <Text dimColor>还没有输入。</Text>}
-        {rows.map(({ entry, index }) => (
+        {rows.length === 0 && isSeeding && <Text dimColor>正在读取历史…</Text>}
+        {rows.length === 0 && !isSeeding && (
+          <Text dimColor>还没有输入。在主对话发消息后，这里会列出你的每条 prompt。</Text>
+        )}
+        {rows.length > 0 && (
+          <Box key="toolbar" width={bodyColumns}>
+            <Text dimColor>{countLabel}</Text>
+            <Button
+              key="jump-end"
+              plain
+              onPress={() => {
+                void $.ui.scroll({ in: PANE, to: 'end' }).catch(() => {})
+              }}
+            >
+              <Text dimColor>{jumpLabel}</Text>
+            </Button>
+          </Box>
+        )}
+        {rows.map(({ entry, index, time, indexLabel, bodyWidth, jumped }) => (
           <Box key={`row:${entry.id}`} width={bodyColumns}>
             <Button
               key={entry.id}
               plain
               onPress={() => {
-                void $.ui
-                  .scroll({ to: { requestId: entry.id }, block: 'center' })
+                // 先记下跳转目标（写入触发重绘，高亮即刻可见），再滚动定位。
+                // 返回 promise 让 press/点击等待整个动作完成。
+                return update($, lastJumped, () => entry.id)
+                  .then(() =>
+                    $.ui.scroll({ to: { requestId: entry.id }, block: 'center' }),
+                  )
                   .then(result => {
                     if (result.deny) {
                       void $.ui.toast(`无法跳转：${result.deny}`)
@@ -260,12 +366,11 @@ export const register: Register = on => {
                   .catch(() => {})
               }}
             >
-              <Text wrap="truncate-end" maxLines={1}>
-                {`${String(index + 1).padStart(3, ' ')} ${truncateCells(
-                  flatten(entry.text),
-                  textColumns,
-                )}`}
+              <Text dimColor={index !== lastIndex}>{indexLabel}</Text>
+              <Text wrap="truncate-end" color={jumped ? 'cyan' : undefined}>
+                {padEndCells(flatten(entry.text), bodyWidth)}
               </Text>
+              {time !== '' && <Text dimColor>{padStartCells(time, TIME_CELLS)}</Text>}
             </Button>
           </Box>
         ))}
