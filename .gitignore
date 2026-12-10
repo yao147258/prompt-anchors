@@ -8,3 +8,8 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+
+# 测试运行器生成的编译产物
+hooks/*.js
+tests/*.js
+*.js.map
