@@ -1,8 +1,12 @@
-# prompt-anchors（输入历史）
+# prompt-anchors（输入历史 / Prompt History）
+
+[中文](#中文) | [English](#english)
+
+## 中文
 
 一个 Claude Code 侧栏插件：列出当前会话里你亲手输入的每条 prompt，点击任意一条，主对话会滚动并居中到对应的那条消息，不用再手动翻找。
 
-## 安装
+### 安装
 
 在 Claude Code 终端里运行：
 
@@ -18,14 +22,14 @@ claude plugin install prompt-anchors --marketplace yao147258/prompt-anchors
 
 桌面应用：点击输入框旁的 `+` → Plugins → Add marketplace，填入 `yao147258/prompt-anchors`，然后 Add plugin。
 
-## 使用
+### 使用
 
 - 在会话里运行 `/prompt-history` 打开面板；在足够宽的 fullscreen 终端里，插件也会随会话自动尝试打开侧栏。
 - 面板是右侧窄栏：每条输入显示为一行文本，超长自动省略；顺序为正序（1 最早，最新的在最后），打开时自动滚到最新一条。
 - 点击条目跳转到对应的用户消息。
 - 只记录你自己敲入的内容（本机键盘或手机端），不收录后台任务通知、其他 agent/队友消息和插件注入。
 
-## 先启用 fullscreen
+### 先启用 fullscreen
 
 右侧停靠和点击跳转都依赖 Claude Code 的 fullscreen（alt-screen）渲染器。先运行一次：
 
@@ -35,8 +39,51 @@ claude plugin install prompt-anchors --marketplace yao147258/prompt-anchors
 
 它会自动重启并恢复当前会话；也可以设置 `"tui": "fullscreen"` 或 `CLAUDE_CODE_NO_FLICKER=1` 后重启。主屏模式下 pane 只能内联在输入框上方，且 transcript 无法程序化滚动。
 
-## 说明与边界
+### 说明与边界
 
 - 跳转依赖 surface 支持 transcript 滚动：终端 fullscreen 布局、桌面 app、VS Code 支持；终端主屏（`tui: "default"`、tmux 默认、或 `CLAUDE_CODE_NO_FLICKER=0`）不支持程序化滚动，此时会在会话里提示失败原因。
 - resume 的历史补全基于 `$.session.messages`，该接口不携带来源信息，旧会话可能混入极少量系统注入行。
 - 列表保存在会话内的 `$.state` 中，不跨会话持久化。
+
+## English
+
+A Claude Code sidebar plugin that lists every prompt you typed in the current session. Click any entry and the main conversation scrolls to that message, centered — no more manual searching.
+
+### Install
+
+In the Claude Code terminal:
+
+```
+/plugin install prompt-anchors --marketplace yao147258/prompt-anchors
+```
+
+Confirm adding the marketplace (`y`), then choose an installation scope. From a shell:
+
+```
+claude plugin install prompt-anchors --marketplace yao147258/prompt-anchors
+```
+
+Desktop app: click `+` next to the input box → Plugins → Add marketplace, enter `yao147258/prompt-anchors`, then Add plugin.
+
+### Usage
+
+- Run `/prompt-history` to open the pane. In a wide enough fullscreen terminal, the plugin also tries to open the sidebar automatically when the session starts.
+- The pane is a narrow column on the right: each prompt is shown on one line, truncated with an ellipsis when too long. Entries are in chronological order (1 is the earliest, the newest is last), and the pane scrolls to the newest entry when opened.
+- Click an entry to jump to the corresponding user message.
+- Only prompts you type yourself (local keyboard or mobile) are recorded. Background task notifications, messages from other agents/teammates, and plugin injections are excluded.
+
+### Enable fullscreen first
+
+Docking on the right and click-to-jump both depend on Claude Code's fullscreen (alt-screen) renderer. Run once:
+
+```
+/tui fullscreen
+```
+
+It restarts and restores the current session automatically. Alternatively, set `"tui": "fullscreen"` or `CLAUDE_CODE_NO_FLICKER=1` and restart. In main-screen mode the pane can only be drawn inline above the input box, and the transcript cannot be scrolled programmatically.
+
+### Notes and limitations
+
+- Jumping requires a surface that supports transcript scrolling: the fullscreen terminal layout, the desktop app, and VS Code do. The terminal's main screen (`tui: "default"`, the default under tmux, or `CLAUDE_CODE_NO_FLICKER=0`) does not support programmatic scrolling; when that happens the reason is reported in the conversation.
+- Resume-time history seeding uses `$.session.messages`, which does not carry origin information. Old sessions may therefore include a small number of system-injected lines.
+- The list lives in the session's `$.state` and is not persisted across sessions.
