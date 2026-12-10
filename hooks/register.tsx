@@ -16,11 +16,9 @@ const entries = atom({ plugin: 'prompt-anchors', key: 'entries' } as const, [], 
   shape: 'entries-1',
 })
 
-/** 把多行输入压成单行，并按面板宽度截断。 */
-function oneLine(text: string, width: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
-  if (flat.length <= width) return flat
-  return `${flat.slice(0, Math.max(1, width - 1))}…`
+/** 把多行输入压成单行；面板用 truncate-end 保证每条只占一行。 */
+function flatten(text: string): string {
+  return text.replace(/\s+/g, ' ').trim()
 }
 
 /** 历史消息不携带来源，只能按常见注入前缀做启发式过滤。 */
@@ -87,7 +85,9 @@ export const register: Register = on => {
 
     if (e.isInteractive) {
       // 未主动打开过的 pane 只有终端足够宽才会停靠；窄屏用 /prompt-history 打开。
-      await $.ui.open({ id: PANE, title: '输入历史', columns: 24 })
+      const opened = await $.ui.open({ id: PANE, title: '输入历史', columns: 24 })
+      // 正序排列时最新的输入在最下面，打开后滚到尾部。
+      if (opened.isPlaced) await $.ui.scroll({ in: PANE, to: 'end' })
     }
 
     return next(e)
@@ -117,20 +117,20 @@ export const register: Register = on => {
 
   // /prompt-history：主动打开面板（主动打开不受未请求 pane 的宽度限制）。
   on('command.run', { command: 'prompt-history' }, async $ => {
-    await $.ui.open({ id: PANE, title: '输入历史', columns: 24 })
-    return { text: '输入历史面板已打开：点击横杠跳转，鼠标悬停查看内容。' }
+    const opened = await $.ui.open({ id: PANE, title: '输入历史', columns: 24 })
+    if (opened.isPlaced) await $.ui.scroll({ in: PANE, to: 'end' })
+    return { text: '输入历史面板已打开：点击条目跳转，悬停查看完整内容。' }
   })
 
-  // 面板内容：右侧窄栏，每条输入画成一条横杠；悬停时浮出完整内容。
+  // 面板内容：右侧窄栏，每条输入一行文本；超长由 truncate-end 省略。
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const list = await read($, entries)
     const bodyColumns = Math.max(8, e.props.bodyColumns ?? 24)
-    // 序号占 4 格（三位数加空格），剩下的画横杠。
-    const bar = '━'.repeat(Math.max(4, bodyColumns - 4))
     const offset = e.props.scroll?.offset ?? 0
     const bodyRows = e.props.scroll?.bodyRows ?? 24
-    const rows = list.map((entry, index) => ({ entry, index })).reverse()
+    // 正序：1 最早，最新的在最后。
+    const rows = list.map((entry, index) => ({ entry, index }))
 
     return (
       <Box flexDirection="column">
@@ -155,8 +155,9 @@ export const register: Register = on => {
                     .catch(() => {})
                 }}
               >
-                <Text dimColor>{`${String(index + 1).padStart(3, ' ')} `}</Text>
-                <Text dimColor>{bar}</Text>
+                <Text wrap="truncate-end">
+                  {`${String(index + 1).padStart(3, ' ')} ${flatten(entry.text)}`}
+                </Text>
               </Button>
               <Box
                 position="absolute"
@@ -172,7 +173,7 @@ export const register: Register = on => {
                   width={bodyColumns}
                 >
                   <Text dimColor>{`#${index + 1}`}</Text>
-                  <Text maxLines={6}>{oneLine(entry.text, 400)}</Text>
+                  <Text maxLines={6}>{flatten(entry.text)}</Text>
                 </Box>
               </Box>
             </Box>
