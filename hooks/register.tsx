@@ -86,8 +86,8 @@ export const register: Register = on => {
     }
 
     if (e.isInteractive) {
-      // 未主动打开过的 pane 只有终端足够宽才会停靠；窄屏用 /inputs 打开。
-      await $.ui.open({ id: PANE, title: '输入历史', columns: 40 })
+      // 未主动打开过的 pane 只有终端足够宽才会停靠；窄屏用 /prompt-history 打开。
+      await $.ui.open({ id: PANE, title: '输入历史', columns: 24 })
     }
 
     return next(e)
@@ -117,37 +117,67 @@ export const register: Register = on => {
 
   // /prompt-history：主动打开面板（主动打开不受未请求 pane 的宽度限制）。
   on('command.run', { command: 'prompt-history' }, async $ => {
-    await $.ui.open({ id: PANE, title: '输入历史', columns: 40 })
-    return { text: '输入历史面板已打开：点击任意条目即可跳转到该条输入。' }
+    await $.ui.open({ id: PANE, title: '输入历史', columns: 24 })
+    return { text: '输入历史面板已打开：点击横杠跳转，鼠标悬停查看内容。' }
   })
 
-  // 面板内容：最新的输入排在最上面，序号仍按时间从 1 开始。
+  // 面板内容：右侧窄栏，每条输入画成一条横杠；悬停时浮出完整内容。
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const list = await read($, entries)
-    const width = Math.max(8, (e.props.bodyColumns ?? 30) - 7)
+    const bodyColumns = Math.max(8, e.props.bodyColumns ?? 24)
+    // 序号占 4 格（三位数加空格），剩下的画横杠。
+    const bar = '━'.repeat(Math.max(4, bodyColumns - 4))
+    const offset = e.props.scroll?.offset ?? 0
+    const bodyRows = e.props.scroll?.bodyRows ?? 24
     const rows = list.map((entry, index) => ({ entry, index })).reverse()
 
     return (
       <Box flexDirection="column">
         {rows.length === 0 && <Text dimColor>还没有输入。</Text>}
-        {rows.map(({ entry, index }) => (
-          <Button
-            key={entry.id}
-            plain
-            onPress={() => {
-              void $.ui
-                .scroll({ to: { requestId: entry.id }, block: 'center' })
-                .then(result => {
-                  if (result.deny) void $.ui.toast(`无法跳转：${result.deny}`)
-                })
-                .catch(() => {})
-            }}
-          >
-            <Text dimColor>{`${index + 1}. `}</Text>
-            {oneLine(entry.text, width)}
-          </Button>
-        ))}
+        {rows.map(({ entry, index }, rowIndex) => {
+          // 屏幕下半部分的条目，预览卡向上展开，避免被面板底部裁掉。
+          const above = rowIndex - offset > bodyRows / 2
+          return (
+            <Box key={`row:${entry.id}`} flexDirection="column">
+              <Button
+                key={entry.id}
+                plain
+                onPress={() => {
+                  void $.ui
+                    .scroll({ to: { requestId: entry.id }, block: 'center' })
+                    .then(result => {
+                      if (result.deny) {
+                        void $.ui.toast(`无法跳转：${result.deny}`)
+                        void $.ui.log(`prompt-anchors: 无法跳转：${result.deny}`)
+                      }
+                    })
+                    .catch(() => {})
+                }}
+              >
+                <Text dimColor>{`${String(index + 1).padStart(3, ' ')} `}</Text>
+                <Text dimColor>{bar}</Text>
+              </Button>
+              <Box
+                position="absolute"
+                left={0}
+                {...(above ? { bottom: 1 } : { top: 1 })}
+                display="none"
+                hover={{ display: 'flex' }}
+              >
+                <Box
+                  borderStyle="round"
+                  paddingX={1}
+                  flexDirection="column"
+                  width={bodyColumns}
+                >
+                  <Text dimColor>{`#${index + 1}`}</Text>
+                  <Text maxLines={6}>{oneLine(entry.text, 400)}</Text>
+                </Box>
+              </Box>
+            </Box>
+          )
+        })}
       </Box>
     )
   })
