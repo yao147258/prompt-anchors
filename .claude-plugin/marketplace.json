@@ -1,0 +1,6 @@
+{
+  "name": "prompt-anchors",
+  "description": "Claude Code 输入历史侧栏插件市场",
+  "owner": { "name": "yfq" },
+  "plugins": [{ "name": "prompt-anchors", "source": "./" }]
+}
