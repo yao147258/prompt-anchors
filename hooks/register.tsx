@@ -16,9 +16,63 @@ const entries = atom({ plugin: 'prompt-anchors', key: 'entries' } as const, [], 
   shape: 'entries-1',
 })
 
-/** 把多行输入压成单行；面板用 truncate-end 保证每条只占一行。 */
+/** 把多行输入压成单行。 */
 function flatten(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
+}
+
+/** 单个码点在终端里占的列数：东亚宽字符和表情占 2 列，组合符号不占宽。 */
+function cellWidth(code: number): number {
+  if (code === 0) return 0
+  // 组合附加符号，附着在前一个字符上。
+  if (
+    (code >= 0x0300 && code <= 0x036f) ||
+    (code >= 0x1ab0 && code <= 0x1aff) ||
+    (code >= 0x1dc0 && code <= 0x1dff) ||
+    (code >= 0x20d0 && code <= 0x20ff) ||
+    (code >= 0xfe20 && code <= 0xfe2f)
+  ) {
+    return 0
+  }
+  // 东亚宽字符、全角字符和表情。
+  if (
+    (code >= 0x1100 && code <= 0x115f) ||
+    (code >= 0x2e80 && code <= 0xa4cf) ||
+    (code >= 0xac00 && code <= 0xd7a3) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xfe10 && code <= 0xfe19) ||
+    (code >= 0xfe30 && code <= 0xfe6f) ||
+    (code >= 0xff00 && code <= 0xff60) ||
+    (code >= 0xffe0 && code <= 0xffe6) ||
+    (code >= 0x1f000 && code <= 0x1faff) ||
+    (code >= 0x20000 && code <= 0x3fffd)
+  ) {
+    return 2
+  }
+  return 1
+}
+
+/**
+ * 把文本裁到最多 maxCells 列，超出时以省略号收尾。
+ *
+ * 面板靠这个保证每条只占一行：即使渲染器没有按 wrap 截断，
+ * 内容本身也已经放得下。
+ */
+function truncateCells(text: string, maxCells: number): string {
+  let total = 0
+  for (const ch of text) total += cellWidth(ch.codePointAt(0) ?? 0)
+  if (total <= maxCells) return text
+
+  const budget = Math.max(0, maxCells - 1) // 省略号占 1 列
+  let used = 0
+  let out = ''
+  for (const ch of text) {
+    const width = cellWidth(ch.codePointAt(0) ?? 0)
+    if (used + width > budget) break
+    used += width
+    out += ch
+  }
+  return `${out}…`
 }
 
 /** 历史消息不携带来源，只能按常见注入前缀做启发式过滤。 */
@@ -119,66 +173,48 @@ export const register: Register = on => {
   on('command.run', { command: 'prompt-history' }, async $ => {
     const opened = await $.ui.open({ id: PANE, title: '输入历史', columns: 24 })
     if (opened.isPlaced) await $.ui.scroll({ in: PANE, to: 'end' })
-    return { text: '输入历史面板已打开：点击条目跳转，悬停查看完整内容。' }
+    return { text: '输入历史面板已打开：点击条目跳转到对应消息。' }
   })
 
-  // 面板内容：右侧窄栏，每条输入一行文本；超长由 truncate-end 省略。
+  // 面板内容：右侧窄栏，每条输入一行文本；超长按列宽截断并加省略号。
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const list = await read($, entries)
     const bodyColumns = Math.max(8, e.props.bodyColumns ?? 24)
-    const offset = e.props.scroll?.offset ?? 0
-    const bodyRows = e.props.scroll?.bodyRows ?? 24
+    // 行首是 3 位序号加一个空格，正文只剩这些列。
+    const textColumns = Math.max(1, bodyColumns - 4)
     // 正序：1 最早，最新的在最后。
     const rows = list.map((entry, index) => ({ entry, index }))
 
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" width={bodyColumns}>
         {rows.length === 0 && <Text dimColor>还没有输入。</Text>}
-        {rows.map(({ entry, index }, rowIndex) => {
-          // 屏幕下半部分的条目，预览卡向上展开，避免被面板底部裁掉。
-          const above = rowIndex - offset > bodyRows / 2
-          return (
-            <Box key={`row:${entry.id}`} flexDirection="column">
-              <Button
-                key={entry.id}
-                plain
-                onPress={() => {
-                  void $.ui
-                    .scroll({ to: { requestId: entry.id }, block: 'center' })
-                    .then(result => {
-                      if (result.deny) {
-                        void $.ui.toast(`无法跳转：${result.deny}`)
-                        void $.ui.log(`prompt-anchors: 无法跳转：${result.deny}`)
-                      }
-                    })
-                    .catch(() => {})
-                }}
-              >
-                <Text wrap="truncate-end">
-                  {`${String(index + 1).padStart(3, ' ')} ${flatten(entry.text)}`}
-                </Text>
-              </Button>
-              <Box
-                position="absolute"
-                left={0}
-                {...(above ? { bottom: 1 } : { top: 1 })}
-                display="none"
-                hover={{ display: 'flex' }}
-              >
-                <Box
-                  borderStyle="round"
-                  paddingX={1}
-                  flexDirection="column"
-                  width={bodyColumns}
-                >
-                  <Text dimColor>{`#${index + 1}`}</Text>
-                  <Text maxLines={6}>{flatten(entry.text)}</Text>
-                </Box>
-              </Box>
-            </Box>
-          )
-        })}
+        {rows.map(({ entry, index }) => (
+          <Box key={`row:${entry.id}`} width={bodyColumns}>
+            <Button
+              key={entry.id}
+              plain
+              onPress={() => {
+                void $.ui
+                  .scroll({ to: { requestId: entry.id }, block: 'center' })
+                  .then(result => {
+                    if (result.deny) {
+                      void $.ui.toast(`无法跳转：${result.deny}`)
+                      void $.ui.log(`prompt-anchors: 无法跳转：${result.deny}`)
+                    }
+                  })
+                  .catch(() => {})
+              }}
+            >
+              <Text wrap="truncate-end" maxLines={1}>
+                {`${String(index + 1).padStart(3, ' ')} ${truncateCells(
+                  flatten(entry.text),
+                  textColumns,
+                )}`}
+              </Text>
+            </Button>
+          </Box>
+        ))}
       </Box>
     )
   })
