@@ -5,4 +5,6 @@
 # 操作系统 / 编辑器杂项
 .DS_Store
 Thumbs.db
+.idea/
+.vscode/
 *.log

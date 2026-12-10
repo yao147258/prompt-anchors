@@ -7,16 +7,16 @@
 在 Claude Code 终端里运行：
 
 ```
-/plugin install prompt-anchors --marketplace yfq/prompt-anchors
+/plugin install prompt-anchors --marketplace yao147258/prompt-anchors
 ```
 
 按提示添加 marketplace（输入 `y`），再选择安装范围。也可以在 shell 里执行：
 
 ```
-claude plugin install prompt-anchors --marketplace yfq/prompt-anchors
+claude plugin install prompt-anchors --marketplace yao147258/prompt-anchors
 ```
 
-桌面应用：点击输入框旁的 `+` → Plugins → Add marketplace，填入 `yfq/prompt-anchors`，然后 Add plugin。
+桌面应用：点击输入框旁的 `+` → Plugins → Add marketplace，填入 `yao147258/prompt-anchors`，然后 Add plugin。
 
 ## 使用
 
