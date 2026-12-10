@@ -45,6 +45,10 @@ claude plugin install prompt-anchors --marketplace yao147258/prompt-anchors
 - resume 的历史补全基于 `$.session.messages`，该接口不携带来源信息，旧会话可能混入极少量系统注入行。
 - 列表保存在会话内的 `$.state` 中，不跨会话持久化。
 
+### 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。
+
 ## English
 
 A Claude Code sidebar plugin that lists every prompt you typed in the current session. Click any entry and the main conversation scrolls to that message, centered — no more manual searching.
@@ -87,3 +91,7 @@ It restarts and restores the current session automatically. Alternatively, set `
 - Jumping requires a surface that supports transcript scrolling: the fullscreen terminal layout, the desktop app, and VS Code do. The terminal's main screen (`tui: "default"`, the default under tmux, or `CLAUDE_CODE_NO_FLICKER=0`) does not support programmatic scrolling; when that happens the reason is reported in the conversation.
 - Resume-time history seeding uses `$.session.messages`, which does not carry origin information. Old sessions may therefore include a small number of system-injected lines.
 - The list lives in the session's `$.state` and is not persisted across sessions.
+
+### License
+
+Released under the [MIT License](LICENSE).
