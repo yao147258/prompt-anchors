@@ -29,7 +29,7 @@ test('一小时内的输入在行尾显示相对时间，更早的不显示', as
   on('state.set', ($, e, next) => {
     if (e.plugin === 'prompt-anchors' && e.key === 'entries') {
       const payload = e.value as { shape?: string; value?: unknown }
-      if (payload && typeof payload === 'object' && 'shape' in payload) {
+      if (payload && typeof payload === 'object' && payload.shape === 'entries-3') {
         return next({ ...e, value: { ...payload, value: PRESET } })
       }
     }

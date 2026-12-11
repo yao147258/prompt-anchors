@@ -46,7 +46,7 @@ claude plugin install prompt-anchors --marketplace yao147258/prompt-anchors
 ### 说明与边界
 
 - 跳转依赖 surface 支持 transcript 滚动：终端 fullscreen 布局、桌面 app、VS Code 支持；终端主屏（`tui: "default"`、tmux 默认、或 `CLAUDE_CODE_NO_FLICKER=0`）不支持程序化滚动，此时会在会话里提示失败原因。
-- resume 的历史补全基于 `$.session.messages`，该接口不携带来源信息，旧会话可能混入极少量系统注入行。
+- resume 的历史补全基于 `$.session.messages`，该接口不携带来源信息；补读按消息行计、上限 4096 行（引擎硬界限），超过 4096 行的超长会话最早输入可能补不全。合并进用户输入的系统提醒块会被剥掉后再收录。
 - 列表保存在会话内的 `$.state` 中，不跨会话持久化。
 
 ### 许可证
@@ -97,7 +97,7 @@ It restarts and restores the current session automatically. Alternatively, set `
 ### Notes and limitations
 
 - Jumping requires a surface that supports transcript scrolling: the fullscreen terminal layout, the desktop app, and VS Code do. The terminal's main screen (`tui: "default"`, the default under tmux, or `CLAUDE_CODE_NO_FLICKER=0`) does not support programmatic scrolling; when that happens the reason is reported in the conversation.
-- Resume-time history seeding uses `$.session.messages`, which does not carry origin information. Old sessions may therefore include a small number of system-injected lines.
+- Resume-time history seeding uses `$.session.messages`, which does not carry origin information. Seeding reads by message rows with a hard engine limit of 4,096 rows, so in extremely long sessions the earliest prompts may fall outside the window. System-reminder blocks merged into a user prompt are stripped before recording.
 - The list lives in the session's `$.state` and is not persisted across sessions.
 
 ### License

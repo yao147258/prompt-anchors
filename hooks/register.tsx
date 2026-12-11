@@ -7,13 +7,17 @@ import type { PromptEntry } from '../types'
 const PANE = 'prompt-anchors'
 // 每条输入在状态里最多保留的字符数，避免长文本把状态撑大。
 const MAX_TEXT = 600
-// 补历史时最多回读的消息条数。
-const HISTORY_LIMIT = 500
+// 补历史时最多回读的消息条数。窗口按"消息行"计，assistant 的工具调用往返
+// 也占行——长会话里真实输入只占少数行，窗口太小会把最早的输入挤出范围
+// （真实复现过：500 条窗口在几百行会话里就丢了头部输入）。4096 是引擎
+// 文档写明的读回上限；更长的会话头部仍可能补不全，属引擎硬界限。
+const HISTORY_LIMIT = 4096
 
 // 会话内共享的输入列表；shape 变了就会丢弃旧版本存下的值。
+// entries-3：修正 seed 窗口过小导致的缺条后，丢弃旧的不完整列表重新补全。
 // 注意：plugin/key 必须写字面量，校验器通过扫描源码来确认状态契约。
 const entries = atom({ plugin: 'prompt-anchors', key: 'entries' } as const, [], {
-  shape: 'entries-2',
+  shape: 'entries-3',
 })
 
 // 是否正在补历史。做成 atom 是为了让"正在读取…"可见：

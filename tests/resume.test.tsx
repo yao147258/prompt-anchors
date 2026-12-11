@@ -137,6 +137,57 @@ test('剥掉合并进真实输入开头的系统提醒块', async ($, on) => {
   await ui.unmount()
 })
 
+test('seed 请求足够大的历史窗口，最早输入不被工具往返挤出', async ($, on) => {
+  mock.clock(on)
+  let requestedLast = 0
+  // 模拟长会话：前面是大段工具往返，真实输入夹在中间和末尾。
+  const filler: SessionMessage[] = Array.from({ length: 600 }, (_, i) =>
+    i % 2 === 0
+      ? { role: 'user' as const, uuid: `tool-${i}`, text: '', toolUses: [] }
+      : { role: 'assistant' as const, uuid: `asst-${i}`, text: '好的。', toolUses: [] },
+  )
+  on('session.messages', (_, e) => {
+    requestedLast = e.last as number
+    return {
+      value: [
+        { role: 'user', uuid: 'h-early', text: '最早的输入', toolUses: [] },
+        ...filler,
+        { role: 'user', uuid: 'h-late', text: '最新的输入', toolUses: [] },
+      ],
+    }
+  })
+  mockSessionShell(on)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  // 窗口必须远超旧值 500：长会话里每轮对话都带大量工具往返，
+  // 500 条窗口会把最早的用户输入挤出范围（真实场景复现过）。
+  // 4096 是引擎文档写明的读回上限。
+  expect(requestedLast).toBe(4096)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /最早的输入/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /最新的输入/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('entries-2 的旧值在 entries-3 下也会被丢弃', async ($, on) => {
+  // 注意：直接 mock state.get 注入的值本来就过不了引擎的 shape 校验（标签由引擎打），
+  // 这里断言的是“注入值渲染不出来”这一外部可见行为，作为契约变更的回归锚点。
+  on('state.get', () => ({
+    value: {
+      shape: 'entries-2',
+      value: [{ id: 'old', text: '旧契约数据', at: 0 }],
+      version: 1,
+    },
+  }))
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  expect((await ui.find({ type: 'Text', text: /旧契约数据/ }))).toBeUndefined()
+  await ui.unmount()
+})
+
 test('整条都是系统提醒块的历史不记录', async ($, on) => {
   mock.clock(on)
   on('session.messages', () => ({
