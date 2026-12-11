@@ -390,19 +390,26 @@ export const register: Register = on => {
               key="jump-end"
               plain
               onPress={() => {
-                // press 等待 onPress 返回的 promise：让回底请求在按压处理
-                // 完成前发出并等待结果（旧的 void 链在真实环境实测无效——
-                // 请求脱离按压上下文后引擎不处理）。被拒时不再静默，提示原因。
+                // 回底改用元素 key 定位：直接在面板渲染树内找最后一行，
+                // 绕开 to:'end' 的 site edge 计算（0.5.3 实测引擎假成功/无效果）。
+                const lastRowKey =
+                  list.length > 0 ? `row:${list[list.length - 1]!.id}` : undefined
+                // 诊断期：无论成功、拒绝还是出错都把结果 toast 出来，
+                // 定位回底问题后移除。
                 return $.ui
-                  .scroll({ in: PANE, to: 'end' })
+                  .scroll({
+                    in: PANE,
+                    to: lastRowKey ? { key: lastRowKey } : 'end',
+                  })
                   .then(result => {
-                    if (result.deny) {
-                      void $.ui.toast(`无法回底：${result.deny}`)
-                      void $.ui.log(`prompt-anchors: 无法回底：${result.deny}`)
-                    }
+                    void $.ui.toast(
+                      result.deny
+                        ? `无法回底：${result.deny}`
+                        : `回底已发送：${JSON.stringify(result)}`,
+                    )
                   })
                   .catch(error => {
-                    void $.ui.log(`prompt-anchors: 回底失败：${error}`)
+                    void $.ui.toast(`回底出错：${String(error)}`)
                   })
               }}
             >
