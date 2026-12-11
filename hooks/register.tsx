@@ -128,8 +128,9 @@ export function relativeTime(at: number, now: number): string {
   return ''
 }
 
-// 时间标签固定占的列数：最宽是"刚刚"（2 个宽字符 = 4 列），其余右对齐到这个宽度。
-const TIME_CELLS = 4
+// 时间标签固定占的列数：最宽是“刚刚”（2 个宽字符 = 4 列），右侧对齐后
+// 左侧留出的空格就是它与正文的间隔——6 列保证任何标签与正文至少隔 2 列。
+const TIME_CELLS = 6
 
 /** 序号列的宽度：按总条数自适应（9 条内 1 列，100 条内 2 列……），替代旧的固定 3 位。 */
 export function indexWidthFor(total: number): number {
@@ -364,8 +365,9 @@ export const register: Register = on => {
     const lastIndex = list.length - 1
     const rows = list.map((entry, index) => {
       const time = relativeTime(entry.at, now)
-      const indexLabel = `${String(index + 1).padStart(indexWidth)} `
-      const bodyWidth = Math.max(1, bodyColumns - indexWidth - 1 - (time ? TIME_CELLS : 0))
+      // 序号与正文用 ". " 分隔（头部比单空格多占 1 列，bodyWidth 同步扣掉）。
+      const indexLabel = `${String(index + 1).padStart(indexWidth)}. `
+      const bodyWidth = Math.max(1, bodyColumns - indexWidth - 2 - (time ? TIME_CELLS : 0))
       return { entry, index, time, indexLabel, bodyWidth, jumped: entry.id === jumped }
     })
 
@@ -417,7 +419,7 @@ export const register: Register = on => {
               }}
             >
               <Text dimColor={index !== lastIndex}>{indexLabel}</Text>
-              <Text wrap="truncate-end" color={jumped ? 'cyan' : undefined}>
+              <Text wrap="truncate-end" color={jumped ? 'green' : undefined}>
                 {padEndCells(flatten(entry.text), bodyWidth)}
               </Text>
               {time !== '' && <Text dimColor>{padStartCells(time, TIME_CELLS)}</Text>}

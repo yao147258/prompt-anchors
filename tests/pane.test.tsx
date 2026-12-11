@@ -158,12 +158,12 @@ test('序号按总条数自适应宽度，且比正文弱化', async ($, on) => 
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  // 每行两个 Text：序号（dim）+ 正文。序号宽度 = String(总条数).length + 1 个空格。
-  const indexes = await ui.findAll({ type: 'Text', text: /^ *\d+ $/ })
+  // 每行两个 Text：序号（dim）+ 正文。序号带 ". " 分隔符，宽度 = String(总条数).length + 2。
+  const indexes = await ui.findAll({ type: 'Text', text: /^ *\d+\. $/ })
   expect(indexes).toHaveLength(12)
-  for (const idx of indexes) expect(idx.text).toHaveLength(3)
-  expect(indexes[0]!.text).toBe(' 1 ')
-  expect(indexes[11]!.text).toBe('12 ')
+  for (const idx of indexes) expect(idx.text).toHaveLength(4)
+  expect(indexes[0]!.text).toBe(' 1. ')
+  expect(indexes[11]!.text).toBe('12. ')
   // 最新一条的序号不弱化（无 dimColor），其余弱化。
   expect(indexes[11]!.props.dimColor).toBeFalsy()
   expect(indexes[0]!.props.dimColor).toBe(true)
@@ -184,7 +184,7 @@ test('长输入只占一行，且悬停不再画详情卡', async ($, on) => {
   expect(body).toBeDefined()
   // 序号占 1 列加 1 个空格，正文补齐到行宽：两个 Text 的宽度之和就是整行。
   const total =
-    displayWidth(texts.find(one => /^1 $/.test(one.text))!.text) + displayWidth(body.text)
+    displayWidth(texts.find(one => /^1\. $/.test(one.text))!.text) + displayWidth(body.text)
   expect(total).toBeLessThanOrEqual(PANE.props.bodyColumns)
   // 截断落在宽字符边界时省略号后可能补空格，所以去掉尾随空格再断言。
   expect(body.text.trimEnd().endsWith('…')).toBe(true)
@@ -282,6 +282,49 @@ test('补历史进行中显示读取提示，完成后恢复空态文案', async
   await ui.unmount()
 })
 
+test('时间标签与正文之间至少隔两列，整行不超面板宽', async ($, on) => {
+  mock.clock(on)
+  const now = Date.now()
+  const PRESET: { id: string; text: string; at: number }[] = [
+    // “刚刚”（4 列宽）和 “5m”（3 列宽）：两种宽度都要保证左侧 ≥2 列间隔。
+    { id: 'm1', text: '刚刚的输入', at: now - 10_000 },
+    { id: 'm2', text: '几分钟前的输入', at: now - 5 * 60_000 },
+  ]
+  on('state.set', ($, e, next) => {
+    if (e.plugin === 'prompt-anchors' && e.key === 'entries') {
+      const payload = e.value as { shape?: string; value?: unknown }
+      if (payload && typeof payload === 'object' && payload.shape === 'entries-3') {
+        return next({ ...e, value: { ...payload, value: PRESET } })
+      }
+    }
+    return next(e)
+  })
+  on('session.messages', () => ({
+    value: [{ role: 'user', uuid: 'seed', text: '种子输入', toolUses: [] }],
+  }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: false, reason: 'test' } }))
+  on('ui.scroll', () => ({}))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  let ready = false
+  for (let i = 0; i < 20 && !ready; i += 1) {
+    ready = (await ui.find({ type: 'Text', text: /刚刚的输入/ })) !== undefined
+    if (!ready) await mock.clock(on).settle()
+  }
+  expect(ready).toBe(true)
+
+  // 两个时间标签都带 ≥2 列左间隔：“刚刚”→2 空格，“5m”→3 空格。
+  const just = await ui.find({ type: 'Text', text: /^ +刚刚$/ })
+  expect(just?.text.startsWith('  ')).toBe(true)
+  const mins = await ui.find({ type: 'Text', text: /^ +5m$/ })
+  expect(mins?.text.startsWith('  ')).toBe(true)
+  await ui.unmount()
+})
+
 test('点击跳转后，目标条目带定位高亮', async ($, on) => {
   mock.clock(on)
   on('session.messages', () => ({
@@ -301,9 +344,9 @@ test('点击跳转后，目标条目带定位高亮', async ($, on) => {
   // 按下第一条的按钮（Button 的 key 是消息 uuid）。
   await ui.press({ key: 'h1' })
 
-  // 目标条目带强调色作为定位标记，其余条目不带。
+  // 目标条目以绿色作为定位标记，其余条目不带。
   const body = await ui.find({ type: 'Text', text: /第一条输入/ })
-  expect(body?.props.color).toBe('cyan')
+  expect(body?.props.color).toBe('green')
   const other = await ui.find({ type: 'Text', text: /第二条输入/ })
   expect(other?.props.color).toBeUndefined()
   await ui.unmount()
