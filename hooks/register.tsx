@@ -371,10 +371,10 @@ export const register: Register = on => {
       return { entry, index, time, indexLabel, bodyWidth, jumped: entry.id === jumped }
     })
 
-    // 工具行："共 N 条"靠左，"↓ 最新"回底按钮靠右（用户往上翻后一键回底）。
-    // "共 N 条"的宽度：共(2) + 空格 + 数字 + 空格 + 条(2)。
-    const countLabel = `共 ${list.length} 条`
-    const countCells = 6 + String(list.length).length
+    // 工具行："会话共 N 条"靠左，"↓ 最新"回底按钮靠右（用户往上翻后一键回底）。
+    // "会话共 N 条"的宽度：会话(4) + 共(2) + 空格 + 数字 + 空格 + 条(2)。
+    const countLabel = `会话共 ${list.length} 条`
+    const countCells = 10 + String(list.length).length
     const jumpLabel = padStartCells('↓ 最新', Math.max(0, bodyColumns - countCells))
 
     return (
@@ -390,7 +390,20 @@ export const register: Register = on => {
               key="jump-end"
               plain
               onPress={() => {
-                void $.ui.scroll({ in: PANE, to: 'end' }).catch(() => {})
+                // press 等待 onPress 返回的 promise：让回底请求在按压处理
+                // 完成前发出并等待结果（旧的 void 链在真实环境实测无效——
+                // 请求脱离按压上下文后引擎不处理）。被拒时不再静默，提示原因。
+                return $.ui
+                  .scroll({ in: PANE, to: 'end' })
+                  .then(result => {
+                    if (result.deny) {
+                      void $.ui.toast(`无法回底：${result.deny}`)
+                      void $.ui.log(`prompt-anchors: 无法回底：${result.deny}`)
+                    }
+                  })
+                  .catch(error => {
+                    void $.ui.log(`prompt-anchors: 回底失败：${error}`)
+                  })
               }}
             >
               <Text dimColor>{jumpLabel}</Text>
