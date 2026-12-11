@@ -208,3 +208,44 @@ test('整条都是系统提醒块的历史不记录', async ($, on) => {
   expect(await ui.findAll({ type: 'Text', text: /背景信息/ })).toHaveLength(0)
   await ui.unmount()
 })
+
+test('补历史从 transcript 回填时间戳，条目显示时间标签', async ($, on) => {
+  const clock = mock.clock(on)
+  // transcript JSONL 每行带 uuid 和 timestamp（$.session.messages 不给时间，
+  // 从 $.session.info() 的 transcriptPath 分页读回来按 uuid 匹配）。
+  const stamp = new Date(Date.now() - 3 * 60_000).toISOString()
+  const jsonl = [
+    JSON.stringify({ uuid: 'h1', timestamp: stamp, type: 'user' }),
+    JSON.stringify({ uuid: 'h2', timestamp: new Date().toISOString(), type: 'user' }),
+    'not-json-line',
+  ].join('\n')
+  on('session.messages', () => ({
+    value: [
+      { role: 'user', uuid: 'h1', text: '三分钟前的输入', toolUses: [] },
+      { role: 'user', uuid: 'h2', text: '刚刚的输入', toolUses: [] },
+    ],
+  }))
+  on('session.info', () => ({ value: { transcriptPath: 'C:/t/session.jsonl' } }))
+  on('fs.stat', () => ({ value: { size: jsonl.length } }))
+  on('fs.read', (_, e) => {
+    const { offset = 0, length = jsonl.length } = (e ?? {}) as {
+      offset?: number
+      length?: number
+    }
+    return { value: jsonl.slice(offset, offset + length) }
+  })
+  mockSessionShell(on)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  // 回填生效：3 分钟前的历史条目带 "3m" 标签（回填失败时 at=0 不会有标签）。
+  let found = false
+  for (let i = 0; i < 20 && !found; i += 1) {
+    found = (await ui.find({ type: 'Text', text: /^ +3m$/ })) !== undefined
+    if (!found) await clock.settle()
+  }
+  expect(found).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /刚刚/ })).toBeDefined()
+  await ui.unmount()
+})

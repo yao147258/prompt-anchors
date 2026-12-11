@@ -116,21 +116,28 @@ export function padStartCells(text: string, maxCells: number): string {
 }
 
 /**
- * 相对时间标签：一小时内才显示；at 为 0（未知）或时钟偏差时不显示。
+ * 行尾时间标签，三段规则：1 小时内相对时间（刚刚/Nm），同日显示时分
+ * （13:44），更早显示月-日（12-10）；at 为 0（未知）或时钟偏差时不显示。
  * 标签只随下一次重绘刷新（新输入到来或面板重新打开），不做定时器。
  */
-export function relativeTime(at: number, now: number): string {
+export function timeLabel(at: number, now: number): string {
   if (at <= 0) return ''
   const elapsed = now - at
   if (elapsed < 0) return ''
   if (elapsed < 60_000) return '刚刚'
   if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)}m`
-  return ''
+  const then = new Date(at)
+  const today = new Date(now)
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  if (then.toDateString() === today.toDateString()) {
+    return `${pad(then.getHours())}:${pad(then.getMinutes())}`
+  }
+  return `${pad(then.getMonth() + 1)}-${pad(then.getDate())}`
 }
 
-// 时间标签固定占的列数：最宽是“刚刚”（2 个宽字符 = 4 列），右侧对齐后
-// 左侧留出的空格就是它与正文的间隔——6 列保证任何标签与正文至少隔 2 列。
-const TIME_CELLS = 6
+// 时间标签固定占的列数：最长 "13:44"/"12-10" 占 5 列，右侧对齐后左侧留出
+// 的空格就是它与正文的间隔——7 列保证任何标签与正文至少隔 2 列。
+const TIME_CELLS = 7
 
 /** 序号列的宽度：按总条数自适应（9 条内 1 列，100 条内 2 列……），替代旧的固定 3 位。 */
 export function indexWidthFor(total: number): number {
@@ -201,6 +208,51 @@ function mergeEntries(seeded: PromptEntry[], current: PromptEntry[]): PromptEntr
   return [...byId.values()]
 }
 
+/** 单个码点上限内的 transcript 分块大小：每块 2 MiB，远离引擎 4 MiB 的单读上限。 */
+const TRANSCRIPT_CHUNK = 2 * 1024 * 1024
+/** transcript 读取总量上限：超过它放弃回填（保持无时间标签），防超长会话空耗。 */
+const TRANSCRIPT_MAX_BYTES = 128 * 1024 * 1024
+
+/**
+ * 从磁盘 transcript 回读每条消息的时间戳（$.session.messages 的回读投影
+ * 不携带时间，但 $.session.info() 给出 transcriptPath，行级 JSON 里有）。
+ * 任何一步失败（无实现、被权限规则拦、文件过大）都返回空映射，条目
+ * 回退到无时间标签的现状。
+ */
+async function seedTimestamps($: EngineInterface): Promise<Map<string, number>> {
+  const stamps = new Map<string, number>()
+  try {
+    const { transcriptPath } = await $.session.info()
+    if (!transcriptPath) return stamps
+    const { size } = await $.fs.stat(transcriptPath)
+    if (size > TRANSCRIPT_MAX_BYTES) return stamps
+
+    let offset = 0
+    let carry = '' // 块边界截断的残行，拼到下一块开头
+    while (offset < size) {
+      const length = Math.min(TRANSCRIPT_CHUNK, size - offset)
+      const text = (carry + (await $.fs.read(transcriptPath, { offset, length }))) as string
+      const lines = text.split('\n')
+      carry = lines.pop() ?? ''
+      for (const line of lines) {
+        try {
+          const row = JSON.parse(line) as { uuid?: unknown; timestamp?: unknown }
+          if (typeof row.uuid === 'string' && typeof row.timestamp === 'string') {
+            const at = Date.parse(row.timestamp)
+            if (Number.isFinite(at)) stamps.set(row.uuid, at)
+          }
+        } catch {
+          // 非 JSON 行跳过。
+        }
+      }
+      offset += length
+    }
+  } catch {
+    // transcript 不可读：保持空映射。
+  }
+  return stamps
+}
+
 /**
  * 从会话历史回读用户输入并合并进列表，返回是否补到了新条目。
  *
@@ -214,6 +266,8 @@ async function seedFromHistory($: EngineInterface): Promise<boolean> {
     const history = await $.session.messages({ last: HISTORY_LIMIT })
     if (!Array.isArray(history)) return false
 
+    // 回读接口不携带时间，从 transcript 按行补出 uuid → 时间映射。
+    const stamps = await seedTimestamps($)
     const seeded: PromptEntry[] = history
       .filter(
         message =>
@@ -225,12 +279,13 @@ async function seedFromHistory($: EngineInterface): Promise<boolean> {
         // 剥掉合并进来的提醒块和中断标记，剩下的才是用户真正敲的内容。
         const text = stripInterruptMarkers(stripSystemReminders(message.text))
         if (text.trim() === '' || looksInjected(text)) return []
+        const id = message.uuid as string
         return [
           {
-            id: message.uuid as string,
+            id,
             text: text.slice(0, MAX_TEXT),
-            // 历史消息不携带时间：置 0（未知），面板不为它们显示时间标签。
-            at: 0,
+            // transcript 里有就回填真实时间，读不到保持 0（未知）。
+            at: stamps.get(id) ?? 0,
           },
         ]
       })
@@ -364,7 +419,7 @@ export const register: Register = on => {
     // 正序：1 最早，最新的在最后（最新一条的序号保持默认色作细微标记）。
     const lastIndex = list.length - 1
     const rows = list.map((entry, index) => {
-      const time = relativeTime(entry.at, now)
+      const time = timeLabel(entry.at, now)
       // 序号与正文用 ". " 分隔（头部比单空格多占 1 列，bodyWidth 同步扣掉）。
       const indexLabel = `${String(index + 1).padStart(indexWidth)}. `
       const bodyWidth = Math.max(1, bodyColumns - indexWidth - 2 - (time ? TIME_CELLS : 0))
