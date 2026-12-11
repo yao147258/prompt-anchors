@@ -151,6 +151,23 @@ function stripSystemReminders(text: string): string {
   }
 }
 
+/**
+ * 剥掉文本开头的中断标记块：按 ESC 中断时宿主会往会话追加合成的 user
+ * 消息（transcript 里只有 interruptedMessageId、没有 origin/promptSource），
+ * 文本是 "[Request interrupted by user]"，有时还和紧跟着重新输入的正文
+ * 合并在同一条消息里。剥离而不是整条丢弃，真实输入才能在合并形态下存活
+ * （与剥系统提醒块的思路一致）；独立的中断消息剥完为空，由空串检查过滤。
+ * 可以连续剥多块，标记尾部可能有 "for tool use" 等变体和换行。
+ */
+function stripInterruptMarkers(text: string): string {
+  let rest = text.trimStart()
+  for (;;) {
+    const match = rest.match(/^\[Request interrupted by user[^\]]*\]\s*/)
+    if (!match) return rest
+    rest = rest.slice(match[0].length)
+  }
+}
+
 /** 历史消息不携带来源，剥离提醒块后按常见注入前缀做启发式过滤。 */
 function looksInjected(text: string): boolean {
   const head = text.trimStart()
@@ -204,8 +221,8 @@ async function seedFromHistory($: EngineInterface): Promise<boolean> {
           message.uuid !== undefined,
       )
       .flatMap(message => {
-        // 剥掉合并进来的提醒块，剩下的才是用户真正敲的内容。
-        const text = stripSystemReminders(message.text)
+        // 剥掉合并进来的提醒块和中断标记，剩下的才是用户真正敲的内容。
+        const text = stripInterruptMarkers(stripSystemReminders(message.text))
         if (text.trim() === '' || looksInjected(text)) return []
         return [
           {
@@ -222,8 +239,11 @@ async function seedFromHistory($: EngineInterface): Promise<boolean> {
     let added = false
     await update($, entries, current => {
       const merged = mergeEntries(seeded, current)
-      added = merged.length !== current.length
-      return merged
+      // 顺带清掉旧版本误收的中断标记条目：正常输入的 id 与它们不同，
+      // 剔除不影响其他条目保留下的时间戳。
+      const cleaned = merged.filter(entry => stripInterruptMarkers(entry.text).trim() !== '')
+      added = cleaned.length !== current.length
+      return cleaned
     })
     return added
   } finally {
@@ -279,16 +299,22 @@ export const register: Register = on => {
       !e.message.isMeta &&
       fromPerson
     ) {
-      const text = stripSystemReminders(textOf(e.message.content))
+      // 剥掉合并进来的提醒块和中断标记：中断消息有时和重新输入的正文
+      // 合并在同一条消息里到达，剥完剩下的才是要记录的正文。
+      const text = stripInterruptMarkers(stripSystemReminders(textOf(e.message.content)))
       if (text.trim() !== '') {
         const entry: PromptEntry = {
           id: e.uuid,
           text: text.slice(0, MAX_TEXT),
           at: Date.now(),
         }
-        await update($, entries, current =>
-          current.some(one => one.id === entry.id) ? current : [...current, entry],
-        )
+        await update($, entries, current => {
+          if (current.some(one => one.id === entry.id)) return current
+          // 追加时顺带剔除旧版本误收的中断标记条目。
+          return [...current, entry].filter(
+            one => stripInterruptMarkers(one.text).trim() !== '',
+          )
+        })
       }
     }
 

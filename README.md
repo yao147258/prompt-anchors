@@ -31,7 +31,7 @@ claude plugin install prompt-anchors --marketplace yao147258/prompt-anchors
 - 一小时内的输入会在行尾显示相对时间（`刚刚`、`5m`），更早的不显示。
 - 点击条目跳转到对应的用户消息；跳转后目标条目以青色高亮标记，一眼能看到自己停在了哪条。
 - resume 后正在回读历史时，面板会先显示「正在读取历史…」，补完自动替换为列表。
-- 只记录你自己敲入的内容（本机键盘或手机端），不收录后台任务通知、其他 agent/队友消息和插件注入。
+- 只记录你自己敲入的内容（本机键盘或手机端），不收录后台任务通知、其他 agent/队友消息、插件注入和按 ESC 中断产生的「[Request interrupted by user]」标记（旧版本误收的这类条目会在下次补历史时自动清除）。
 
 ### 先启用 fullscreen
 
@@ -46,7 +46,7 @@ claude plugin install prompt-anchors --marketplace yao147258/prompt-anchors
 ### 说明与边界
 
 - 跳转依赖 surface 支持 transcript 滚动：终端 fullscreen 布局、桌面 app、VS Code 支持；终端主屏（`tui: "default"`、tmux 默认、或 `CLAUDE_CODE_NO_FLICKER=0`）不支持程序化滚动，此时会在会话里提示失败原因。
-- resume 的历史补全基于 `$.session.messages`，该接口不携带来源信息；补读按消息行计、上限 4096 行（引擎硬界限），超过 4096 行的超长会话最早输入可能补不全。合并进用户输入的系统提醒块会被剥掉后再收录。
+- resume 的历史补全基于 `$.session.messages`，该接口不携带来源信息；补读按消息行计、上限 4096 行（引擎硬界限），超过 4096 行的超长会话最早输入可能补不全。合并进用户输入的系统提醒块和中断标记会被剥掉后再收录。
 - 列表保存在会话内的 `$.state` 中，不跨会话持久化。
 
 ### 许可证
