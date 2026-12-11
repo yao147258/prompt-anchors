@@ -390,8 +390,9 @@ export const register: Register = on => {
               key="jump-end"
               plain
               onPress={() => {
-                // 回底改用元素 key 定位：直接在面板渲染树内找最后一行，
-                // 绕开 to:'end' 的 site edge 计算（0.5.3 实测引擎假成功/无效果）。
+                // 回底用元素 key 定位最后一行；block 显式给 'end'——引擎
+                // 默认 'nearest'（元素"已可见"就不滚），它的可见性判定与
+                // 滚轮翻动后的实际画面不同步，会假成功（0.5.4 实测）。
                 const lastRowKey =
                   list.length > 0 ? `row:${list[list.length - 1]!.id}` : undefined
                 // 诊断期：无论成功、拒绝还是出错都把结果 toast 出来，
@@ -400,12 +401,13 @@ export const register: Register = on => {
                   .scroll({
                     in: PANE,
                     to: lastRowKey ? { key: lastRowKey } : 'end',
+                    block: 'end',
                   })
                   .then(result => {
                     void $.ui.toast(
                       result.deny
                         ? `无法回底：${result.deny}`
-                        : `回底已发送：${JSON.stringify(result)}`,
+                        : `回底已发送(${String(lastRowKey)})：${JSON.stringify(result)}`,
                     )
                   })
                   .catch(error => {

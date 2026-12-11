@@ -1,6 +1,6 @@
 {
   "name": "prompt-anchors",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "输入历史侧栏：列出本会话的用户输入，点击跳转到对应位置",
   "author": { "name": "yao147258" },
   "license": "MIT",
