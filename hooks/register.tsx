@@ -371,11 +371,9 @@ export const register: Register = on => {
       return { entry, index, time, indexLabel, bodyWidth, jumped: entry.id === jumped }
     })
 
-    // 工具行："会话共 N 条"靠左，"↓ 最新"回底按钮靠右（用户往上翻后一键回底）。
-    // "会话共 N 条"的宽度：会话(4) + 共(2) + 空格 + 数字 + 空格 + 条(2)。
+    // 工具行只显示总数。曾有「↓ 最新」回底按钮，因引擎对 pane 的
+    // ui.scroll 假成功（声称已移动、渲染不落地）移除，等引擎修复后再加回。
     const countLabel = `会话共 ${list.length} 条`
-    const countCells = 10 + String(list.length).length
-    const jumpLabel = padStartCells('↓ 最新', Math.max(0, bodyColumns - countCells))
 
     return (
       <Box flexDirection="column" width={bodyColumns}>
@@ -386,37 +384,6 @@ export const register: Register = on => {
         {rows.length > 0 && (
           <Box key="toolbar" width={bodyColumns}>
             <Text dimColor>{countLabel}</Text>
-            <Button
-              key="jump-end"
-              plain
-              onPress={() => {
-                // 回底用元素 key 定位最后一行；block 显式给 'end'——引擎
-                // 默认 'nearest'（元素"已可见"就不滚），它的可见性判定与
-                // 滚轮翻动后的实际画面不同步，会假成功（0.5.4 实测）。
-                const lastRowKey =
-                  list.length > 0 ? `row:${list[list.length - 1]!.id}` : undefined
-                // 诊断期：无论成功、拒绝还是出错都把结果 toast 出来，
-                // 定位回底问题后移除。
-                return $.ui
-                  .scroll({
-                    in: PANE,
-                    to: lastRowKey ? { key: lastRowKey } : 'end',
-                    block: 'end',
-                  })
-                  .then(result => {
-                    void $.ui.toast(
-                      result.deny
-                        ? `无法回底：${result.deny}`
-                        : `回底已发送(${String(lastRowKey)})：${JSON.stringify(result)}`,
-                    )
-                  })
-                  .catch(error => {
-                    void $.ui.toast(`回底出错：${String(error)}`)
-                  })
-              }}
-            >
-              <Text dimColor>{jumpLabel}</Text>
-            </Button>
           </Box>
         )}
         {rows.map(({ entry, index, time, indexLabel, bodyWidth, jumped }) => (

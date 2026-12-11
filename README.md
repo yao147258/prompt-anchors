@@ -27,7 +27,7 @@ claude plugin install prompt-anchors --marketplace yao147258/prompt-anchors
 ![输入历史侧栏面板：右侧窄栏列出本会话的输入，点击任意条目跳转到对应消息](docs/screenshots/prompt-history-pane.png)
 
 - 在会话里运行 `/prompt-history` 打开面板；在足够宽的 fullscreen 终端里，插件也会随会话自动尝试打开侧栏。
-- 面板是右侧 30 列窄栏：顶部一行显示总条数和「↓ 最新」回底按钮；每条输入一行，序号弱化显示（最新一条的序号保持高亮），正文超长自动省略；顺序为正序（1 最早，最新的在最后），打开时自动滚到最新一条。
+- 面板是右侧 30 列窄栏：顶部一行显示总条数；每条输入一行，序号弱化显示（最新一条的序号保持高亮），正文超长自动省略；顺序为正序（1 最早，最新的在最后），打开时自动滚到最新一条。
 - 一小时内的输入会在行尾显示相对时间（`刚刚`、`5m`），更早的不显示。
 - 点击条目跳转到对应的用户消息；跳转后目标条目以绿色高亮标记，一眼能看到自己停在了哪条。
 - resume 后正在回读历史时，面板会先显示「正在读取历史…」，补完自动替换为列表。
@@ -78,9 +78,9 @@ Desktop app: click `+` next to the input box → Plugins → Add marketplace, en
 ![The prompt history pane: a narrow sidebar on the right listing the prompts you typed this session; click any entry to jump to it](docs/screenshots/prompt-history-pane.png)
 
 - Run `/prompt-history` to open the pane. In a wide enough fullscreen terminal, the plugin also tries to open the sidebar automatically when the session starts.
-- The pane is a 30-column column on the right: a header row shows the entry count plus a "↓ Latest" jump-to-bottom button; each prompt is shown on one line with a dimmed index (the newest entry's index stays bright), truncated with an ellipsis when too long. Entries are in chronological order (1 is the earliest, the newest is last), and the pane scrolls to the newest entry when opened.
+- The pane is a 30-column column on the right: a header row shows the entry count; each prompt is shown on one line with a dimmed index (the newest entry's index stays bright), truncated with an ellipsis when too long. Entries are in chronological order (1 is the earliest, the newest is last), and the pane scrolls to the newest entry when opened.
 - Entries from the last hour show a relative time (`刚刚`, `5m`) at the end of the line; older ones show nothing.
-- Click an entry to jump to the corresponding user message. The entry you jumped to is highlighted in cyan, so you can always see where you landed.
+- Click an entry to jump to the corresponding user message. The entry you jumped to is highlighted in green, so you can always see where you landed.
 - While resume-time history is being read, the pane shows "正在读取历史…" until the list arrives.
 - Only prompts you type yourself (local keyboard or mobile) are recorded. Background task notifications, messages from other agents/teammates, and plugin injections are excluded.
 

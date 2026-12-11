@@ -176,10 +176,10 @@ test('长输入只占一行，且悬停不再画详情卡', async ($, on) => {
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  // 一条输入占一行、由两个 Text 组成（序号 + 正文）；加上工具行的两个
-  // （总数 + 回底按钮），总共 4 个；旧版的悬停卡会多出元素。
+  // 一条输入占一行、由两个 Text 组成（序号 + 正文）；加上工具行的总数，
+  // 总共 3 个；旧版的悬停卡会多出元素。
   const texts = await ui.findAll({ type: 'Text' })
-  expect(texts).toHaveLength(4)
+  expect(texts).toHaveLength(3)
   const body = texts.find(one => one.text.includes('…'))!
   expect(body).toBeDefined()
   // 序号占 1 列加 1 个空格，正文补齐到行宽：两个 Text 的宽度之和就是整行。
@@ -214,7 +214,7 @@ function displayWidth(text: string): number {
   return width
 }
 
-test('非空时顶部显示总数与回底按钮', async ($, on) => {
+test('非空时顶部只显示总数，没有回底按钮', async ($, on) => {
   await presetHistory($, on, [
     { role: 'user', uuid: 'h1', text: '第一条', toolUses: [] },
     { role: 'user', uuid: 'h2', text: '第二条', toolUses: [] },
@@ -223,15 +223,9 @@ test('非空时顶部显示总数与回底按钮', async ($, on) => {
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  // 工具行：总数 + “↓ 最新”回底按钮。
+  // 工具行只剩总数；回底按钮因引擎 pane 滚动假成功已移除。
   expect(await ui.find({ type: 'Text', text: /会话共 3 条/ })).toBeDefined()
-  expect(await ui.find({ type: 'Button', text: /最新/ })).toBeDefined()
-  // 工具行的两个 Text 加起来不超面板宽（总数靠左、按钮右对齐到行尾）。
-  const texts = await ui.findAll({ type: 'Text' })
-  const toolbar = texts.filter(one => /会话共 \d+ 条|↓ 最新/.test(one.text))
-  expect(toolbar).toHaveLength(2)
-  const toolbarWidth = toolbar.reduce((sum, one) => sum + displayWidth(one.text), 0)
-  expect(toolbarWidth).toBeLessThanOrEqual(PANE.props.bodyColumns)
+  expect(await ui.find({ type: 'Button', text: /最新/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -322,33 +316,6 @@ test('时间标签与正文之间至少隔两列，整行不超面板宽', async
   expect(just?.text.startsWith('  ')).toBe(true)
   const mins = await ui.find({ type: 'Text', text: /^ +5m$/ })
   expect(mins?.text.startsWith('  ')).toBe(true)
-  await ui.unmount()
-})
-
-test('点回底按钮触发滚动且按压链完整不抛', async ($, on) => {
-  mock.clock(on)
-  // 注意：本版引擎/测试器无法有效 mock 插件侧的 $.ui.scroll（应答值会被
-  // hook 链的整数行号校验拒绝，handler 从未真正被调到），所以这里只固化
-  // press 侧行为：按钮可触发、onPress 的 promise 链完整走完不抛。
-  // 滚动是否真正生效只能在真实环境验证（deny 时面板会 toast 提示原因）。
-  on('ui.scroll', () => ({}))
-  on('session.messages', () => ({
-    value: [
-      { role: 'user', uuid: 'h1', text: '第一条', toolUses: [] },
-      { role: 'user', uuid: 'h2', text: '第二条', toolUses: [] },
-    ],
-  }))
-  on('command.register', (_, e) => ({ value: { command: e.name } }))
-  on('ui.open', () => ({ value: { isPlaced: false, reason: 'test' } }))
-  on('ui.log', () => ({ value: {} }))
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-
-  // press 等待 onPress 返回的 promise：成功触发按钮且链条走完不抛。
-  const pressResult = await ui.press({ key: 'jump-end' })
-  expect(pressResult).toEqual({ element: 'jump-end' })
   await ui.unmount()
 })
 
