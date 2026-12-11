@@ -132,7 +132,22 @@ export function indexWidthFor(total: number): number {
   return Math.max(1, String(total).length)
 }
 
-/** 历史消息不携带来源，只能按常见注入前缀做启发式过滤。 */
+/**
+ * 剥掉文本开头的系统提醒块：宿主会把 <system-reminder> 注入合并到
+ * 真实输入前面（如 CLAUDE.md 上下文），不剥掉的话按"开头是注入标记
+ * 就整条丢弃"的启发式过滤会连真实输入一起误杀。可以连续剥多块，
+ * 返回剩余的真实输入（可能为空串）。
+ */
+function stripSystemReminders(text: string): string {
+  let rest = text.trimStart()
+  for (;;) {
+    const match = rest.match(/^<system-reminder>[\s\S]*?<\/system-reminder>\s*/)
+    if (!match) return rest
+    rest = rest.slice(match[0].length)
+  }
+}
+
+/** 历史消息不携带来源，剥离提醒块后按常见注入前缀做启发式过滤。 */
 function looksInjected(text: string): boolean {
   const head = text.trimStart()
   return [
@@ -182,16 +197,21 @@ async function seedFromHistory($: EngineInterface): Promise<boolean> {
         message =>
           message.role === 'user' &&
           !message.toolResults?.length &&
-          message.uuid !== undefined &&
-          message.text.trim() !== '' &&
-          !looksInjected(message.text),
+          message.uuid !== undefined,
       )
-      .map(message => ({
-        id: message.uuid as string,
-        text: message.text.slice(0, MAX_TEXT),
-        // 历史消息不携带时间：置 0（未知），面板不为它们显示时间标签。
-        at: 0,
-      }))
+      .flatMap(message => {
+        // 剥掉合并进来的提醒块，剩下的才是用户真正敲的内容。
+        const text = stripSystemReminders(message.text)
+        if (text.trim() === '' || looksInjected(text)) return []
+        return [
+          {
+            id: message.uuid as string,
+            text: text.slice(0, MAX_TEXT),
+            // 历史消息不携带时间：置 0（未知），面板不为它们显示时间标签。
+            at: 0,
+          },
+        ]
+      })
 
     if (seeded.length === 0) return false
 
@@ -255,8 +275,8 @@ export const register: Register = on => {
       !e.message.isMeta &&
       fromPerson
     ) {
-      const text = textOf(e.message.content)
-      if (text !== '') {
+      const text = stripSystemReminders(textOf(e.message.content))
+      if (text.trim() !== '') {
         const entry: PromptEntry = {
           id: e.uuid,
           text: text.slice(0, MAX_TEXT),

@@ -102,3 +102,58 @@ test('真正的新会话没有历史，面板保持空态提示', async ($, on) 
   expect((await ui.find({ type: 'Text', text: /还没有输入/ }))).toBeDefined()
   await ui.unmount()
 })
+
+test('剥掉合并进真实输入开头的系统提醒块', async ($, on) => {
+  mock.clock(on)
+  // 宿主会把 <system-reminder> 注入合并到真实输入前面（如 CLAUDE.md 上下文），
+  // 不能因为整条 text 以注入标记开头就连真实输入一起丢弃。
+  on('session.messages', () => ({
+    value: [
+      {
+        role: 'user',
+        uuid: 'h1',
+        text: '<system-reminder>\nCLAUDE.md 的内容\n</system-reminder>\n给我提出一些本插件的UI优化',
+        toolUses: [],
+      },
+      {
+        role: 'user',
+        uuid: 'h2',
+        text: '<task-notification>\n<task-id>x</task-id>\n内容',
+        toolUses: [],
+      },
+    ],
+  }))
+  mockSessionShell(on)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  // 真实输入保留，且剥离后的文本不带提醒块内容。
+  const body = await ui.find({ type: 'Text', text: /给我提出一些本插件的UI优化/ })
+  expect(body).toBeDefined()
+  expect(body!.text).not.toContain('CLAUDE.md')
+  // 纯注入（task-notification）仍然整条过滤。
+  expect(await ui.find({ type: 'Text', text: /task-notification/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('整条都是系统提醒块的历史不记录', async ($, on) => {
+  mock.clock(on)
+  on('session.messages', () => ({
+    value: [
+      {
+        role: 'user',
+        uuid: 'h1',
+        text: '<system-reminder>\n背景信息\n</system-reminder>',
+        toolUses: [],
+      },
+    ],
+  }))
+  mockSessionShell(on)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.findAll({ type: 'Text', text: /背景信息/ })).toHaveLength(0)
+  await ui.unmount()
+})
